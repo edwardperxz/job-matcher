@@ -685,7 +685,7 @@
         // URL del backend (Hugging Face Space). Se puede cambiar sin tocar el código
         // abriendo la página con ?api=https://otra-url (se recuerda en este navegador)
         // o con ?api=reset para volver a la URL por defecto.
-        const DEFAULT_API = 'https://HF_USUARIO-jobmatcher-api.hf.space';
+        const DEFAULT_API = 'https://edwardperxz-jobmatcher-api.hf.space';
         const API = (() => {
             const param = new URLSearchParams(location.search).get('api');
             if (param === 'reset') localStorage.removeItem('apiBase');
