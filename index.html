@@ -534,7 +534,18 @@
                         <option value="Frontend">Frontend</option>
                         <option value="Full Stack">Full Stack</option>
                         <option value="DevOps">DevOps</option>
-                        <option value="Data">Data Science</option>
+                        <option value="Data">Data / ML</option>
+                        <option value="Mobile">Mobile</option>
+                        <option value="QA">QA</option>
+                        <option value="Security">Seguridad</option>
+                        <option value="GameDev">GameDev</option>
+                        <option value="Management">Management / PM</option>
+                        <option value="Design">Diseño</option>
+                        <option value="Marketing">Marketing</option>
+                        <option value="Sales">Ventas</option>
+                        <option value="HR">RRHH</option>
+                        <option value="Support">Soporte</option>
+                        <option value="Other">Otro</option>
                     </select>
                 </div>
             </div>
@@ -671,9 +682,18 @@
     </div>
     <div class="toast-container" id="toastContainer"></div>
     <script>
-        const API = 'https://nontactical-leila-mispackaged.ngrok-free.dev';
+        // URL del backend (Hugging Face Space). Se puede cambiar sin tocar el código
+        // abriendo la página con ?api=https://otra-url (se recuerda en este navegador)
+        // o con ?api=reset para volver a la URL por defecto.
+        const DEFAULT_API = 'https://HF_USUARIO-jobmatcher-api.hf.space';
+        const API = (() => {
+            const param = new URLSearchParams(location.search).get('api');
+            if (param === 'reset') localStorage.removeItem('apiBase');
+            else if (param) localStorage.setItem('apiBase', param.replace(/\/+$/, ''));
+            return localStorage.getItem('apiBase') || DEFAULT_API;
+        })();
         function getHeaders() {
-            const base = { 'Accept': 'application/json', 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' };
+            const base = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
             const token = localStorage.getItem('authToken');
             if (token) base['Authorization'] = 'Bearer ' + token;
             return base;
@@ -755,16 +775,39 @@
             });
         }
         
+        let backendReady = false;
         async function checkConnection() {
+            const status = document.getElementById('status');
             try {
-                const res = await fetch(`${API}/api/v1/health`, { headers: getHeaders() });
+                const ctrl = new AbortController();
+                const timer = setTimeout(() => ctrl.abort(), 15000);
+                const res = await fetch(`${API}/api/v1/health`, { headers: getHeaders(), signal: ctrl.signal });
+                clearTimeout(timer);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
-                document.getElementById('status').innerHTML = `Conectado (${data.jobs_in_db.toLocaleString()} empleos)`;
+                status.innerHTML = `Conectado (${data.jobs_in_db.toLocaleString()} empleos)`;
+                status.title = API;
+                const wasReady = backendReady;
+                backendReady = true;
+                if (!wasReady && document.getElementById('tab-dashboard')?.classList.contains('active')) loadDashboard();
                 return true;
             } catch (e) {
-                document.getElementById('status').innerHTML = 'Desconectado';
+                backendReady = false;
+                status.innerHTML = '⏳ Conectando con el servidor…';
+                status.title = 'Si el servidor estaba dormido tarda hasta 1 minuto en despertar. ' + API;
                 return false;
             }
+        }
+
+        // Al cargar, reintenta cada 5 s hasta 2 min mientras el servidor despierta
+        async function waitForBackend() {
+            for (let i = 0; i < 24; i++) {
+                if (await checkConnection()) return true;
+                await new Promise(r => setTimeout(r, 5000));
+            }
+            document.getElementById('status').innerHTML = 'Desconectado';
+            showToast('No se pudo conectar con el servidor. Inténtalo de nuevo en unos minutos.', 'error');
+            return false;
         }
         
         async function uploadCV() {
@@ -781,7 +824,7 @@
                 const formData = new FormData();
                 formData.append('file', file);
                 
-                const uploadHeaders = { 'ngrok-skip-browser-warning': 'true' };
+                const uploadHeaders = {};
                 const token = localStorage.getItem('authToken');
                 if (token) uploadHeaders['Authorization'] = 'Bearer ' + token;
                 const res = await fetch(`${API}/api/v1/upload-cv`, {
@@ -826,7 +869,7 @@
                     
                     showAlert('cv', '✅ CV procesado exitosamente', 'success');
                 } else {
-                    throw new Error(data.message || 'Error');
+                    throw new Error(data.detail || data.message || 'Error');
                 }
             } catch (e) {
                 showAlert('cv', `❌ Error: ${e.message}`, 'error');
@@ -1453,7 +1496,7 @@ async function analyzeSkills() {
                     await loadUserProfile();
                     displayUserProfile();
                 } else {
-                    throw new Error(data.message || 'Credenciales inválidas');
+                    throw new Error(data.detail || data.message || 'Credenciales inválidas');
                 }
             } catch (e) {
                 showAlert('login', 'Error: ' + e.message, 'error');
@@ -1471,6 +1514,31 @@ async function analyzeSkills() {
         }
         function hideRegister() {
             document.getElementById('registerCard').style.display = 'none';
+        }
+        async function registerUser() {
+            const email = document.getElementById('regEmail').value.trim().toLowerCase();
+            const password = document.getElementById('regPassword').value;
+            const password2 = document.getElementById('regPassword2').value;
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showAlert('login', 'Email inválido', 'error'); return; }
+            if (password.length < 6) { showAlert('login', 'La contraseña debe tener al menos 6 caracteres', 'error'); return; }
+            if (password !== password2) { showAlert('login', 'Las contraseñas no coinciden', 'error'); return; }
+            try {
+                const res = await fetch(`${API}/api/v1/register`, {
+                    method: 'POST',
+                    headers: getHeaders(),
+                    body: JSON.stringify({ email, password })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.token) throw new Error(data.detail || 'No se pudo registrar');
+                localStorage.setItem('authToken', data.token);
+                localStorage.setItem('userEmail', email);
+                hideRegister();
+                showAlert('login', '✅ Cuenta creada', 'success');
+                await loadUserProfile();
+                displayUserProfile();
+            } catch (e) {
+                showAlert('login', 'Error: ' + e.message, 'error');
+            }
         }
         function resetLoginForm() {
             document.getElementById('loginEmail').value = '';
@@ -1623,8 +1691,8 @@ async function analyzeSkills() {
         
         // Init
         window.addEventListener('load', async () => {
-            checkConnection();
-            setInterval(checkConnection, 30000);
+            waitForBackend();
+            setInterval(checkConnection, 60000);
             // Si ya hay token intenta cargar perfil
             if (localStorage.getItem('authToken')) {
                 await loadUserProfile();
