@@ -1,13 +1,3 @@
----
-title: JobMatcher API
-emoji: 🎯
-colorFrom: blue
-colorTo: indigo
-sdk: docker
-app_port: 7860
-pinned: false
----
-
 # JobMatcher API
 
 Backend de JobMatcher Pro (FastAPI). Es el código de los notebooks de Colab
@@ -21,13 +11,14 @@ un servicio que se puede desplegar en cualquier sitio, sin Google Drive ni ngrok
   `models/tfidf_model.json` (vocabulario + IDF). La matriz que genera es idéntica a
   `tfidf_matrix.pkl`.
 - **Matching:** skills 40 + experiencia 30 + inglés 20 + sector 10, vectorizado con
-  numpy (~20 ms sobre todos los empleos). El TF-IDF desempata entre empleos con el mismo score.
+  numpy (~35 ms sobre todos los empleos). El TF-IDF desempata entre empleos con el mismo score.
+- **Memoria:** ~260 MB en ejecución (los textos largos se leen de SQLite solo al mostrarlos).
 
 ## Ejecutar en local
 
 ```bash
 pip install -r requirements.txt
-python build_artifacts.py          # descarga el dataset y crea artifacts/ (~2 min)
+python build_artifacts.py          # descarga el dataset y crea artifacts/ (~1,5 min, ~600 MB de RAM)
 uvicorn app.main:app --port 8000   # http://localhost:8000/docs
 ```
 
@@ -38,7 +29,7 @@ uvicorn app.main:app --port 8000   # http://localhost:8000/docs
 | `JWT_SECRET` | Secreto para firmar los tokens de sesión. Si no se define, se genera uno en `DATA_DIR`. |
 | `ALLOWED_ORIGINS` | Orígenes permitidos por CORS, separados por comas (por defecto `*`). |
 | `ALLOWED_ORIGIN_REGEX` | Alternativa con regex, p. ej. `https://.*\.vercel\.app`. |
-| `DATA_DIR` | Dónde se guarda `users.db`. En HF Spaces con almacenamiento persistente: `/data`. |
+| `DATA_DIR` | Dónde se guarda `users.db`. Con disco efímero (plan gratuito) los usuarios se borran al reiniciar. |
 
 ## Endpoints
 

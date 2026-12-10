@@ -35,17 +35,17 @@ Sistema completo de matching de empleos con Machine Learning, autenticación de 
 ## ☁️ Despliegue (demo siempre online)
 
 ```
-Vercel (index.html)  ──fetch──▶  Hugging Face Space (backend/, FastAPI + Docker)
+Vercel (index.html)  ──fetch──▶  Render (backend/, FastAPI)
 ```
 
 - **Frontend:** `index.html` en Vercel. La URL del backend está en `DEFAULT_API`
   (dentro de `index.html`). Para probar otra sin tocar el código: `?api=https://otra-url`
   (`?api=reset` vuelve a la de por defecto).
-- **Backend:** carpeta [`backend/`](backend/). Al construir la imagen se descarga el dataset
-  público y se aplica el TF-IDF entrenado (`backend/models/tfidf_model.json`). Ya no hacen
-  falta Colab, Google Drive ni ngrok.
-- **Despliegue automático:** `.github/workflows/deploy-backend.yml` publica `backend/` en el
-  Space cada vez que cambia en `main`. Necesita el secret `HF_TOKEN` y la variable `HF_SPACE`.
+- **Backend:** carpeta [`backend/`](backend/), definida en [`render.yaml`](render.yaml). Al construir
+  el servicio se descarga el dataset público y se aplica el TF-IDF entrenado
+  (`backend/models/tfidf_model.json`). Ya no hacen falta Colab, Google Drive ni ngrok.
+- **Arranque en frío:** en el plan gratuito el servidor se apaga tras 15 min sin tráfico y tarda
+  ~1 min en volver. La página lo avisa y indica cuándo está listo.
 
 Los notebooks de Colab siguen siendo válidos para experimentar. Las secciones de abajo sobre
 ngrok describen ese modo de desarrollo.

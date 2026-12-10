@@ -117,7 +117,7 @@ def root():
 
 @app.get("/api/v1/health")
 def health():
-    return {"status": "online", "jobs_in_db": len(index().jobs), "version": VERSION}
+    return {"status": "online", "jobs_in_db": index().n, "version": VERSION}
 
 
 # ---------------------------------------------------------------- matching
@@ -160,8 +160,7 @@ def job_skill_match(job_id: str, payload: CandidateSkills):
 @app.get("/api/v1/random-job")
 def random_job():
     """Un empleo al azar (útil para probar la pestaña de detalles)."""
-    jobs = index().jobs
-    return {"status": "success", "job_id": str(jobs["id"].sample(1).iloc[0])}
+    return {"status": "success", "job_id": index().random_job_id()}
 
 
 # --------------------------------------------------------------------- CV
