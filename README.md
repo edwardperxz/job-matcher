@@ -1,6 +1,6 @@
 # 🚀 JobMatcher Pro - Sistema Inteligente de Matching de Empleos
 
-[![FastAPI](https://img.shields.io/badge/FastAPI-2.0-009688.svg)](https://fastapi.tiangolo.com)
+[![FastAPI](https://img.shields.io/badge/FastAPI-009688.svg)](https://fastapi.tiangolo.com)
 [![Python](https://img.shields.io/badge/Python-3.8+-blue.svg)](https://www.python.org)
 [![Machine Learning](https://img.shields.io/badge/ML-TF--IDF-orange.svg)](https://scikit-learn.org)
 
