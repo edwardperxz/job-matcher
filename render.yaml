@@ -1,0 +1,22 @@
+# Blueprint de Render: crea el servicio del backend con "New > Blueprint" apuntando a este repo.
+services:
+  - type: web
+    name: jobmatcher-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    # Instala dependencias y genera los datos (descarga el dataset público y aplica el TF-IDF entrenado)
+    buildCommand: pip install -r requirements.txt && python build_artifacts.py
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: JWT_SECRET
+        generateValue: true
+      # Orígenes permitidos por CORS (la demo en Vercel y cualquier preview)
+      - key: ALLOWED_ORIGIN_REGEX
+        value: https://.*\.vercel\.app
+      - key: DATA_DIR
+        value: /tmp/jobmatcher-data

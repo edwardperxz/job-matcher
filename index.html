@@ -344,6 +344,33 @@
             .card { padding: 14px; }
             .btn { width: 100%; margin: 8px 0 0 0; }
         }
+        /* Aviso de arranque del servidor */
+        .server-banner {
+            position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+            width: min(560px, calc(100% - 32px)); z-index: 1000;
+            background: #fff; border: 1px solid var(--border, #e2e8f0); border-radius: 14px;
+            box-shadow: 0 12px 32px rgba(15, 23, 42, .18); padding: 16px 18px;
+            display: none; gap: 14px; align-items: flex-start;
+            font-size: .95em; color: #0f172a;
+        }
+        .server-banner.show { display: flex; animation: bannerIn .25s ease; }
+        .server-banner.ready { border-color: #86efac; background: #f0fdf4; }
+        .server-banner.failed { border-color: #fecaca; background: #fef2f2; }
+        .server-banner .sb-icon { font-size: 1.6em; line-height: 1; }
+        .server-banner .sb-body { flex: 1; }
+        .server-banner .sb-title { font-weight: 700; margin-bottom: 4px; }
+        .server-banner .sb-text { color: #475569; line-height: 1.45; }
+        .server-banner .sb-bar { height: 6px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-top: 10px; }
+        .server-banner .sb-bar > div {
+            height: 100%; width: 0; border-radius: 999px;
+            background: linear-gradient(90deg, var(--accent, #0b65d4), #00d4ff); transition: width 1s linear;
+        }
+        .server-banner.ready .sb-bar > div { background: #16a34a; }
+        .server-banner .sb-close { background: none; border: none; font-size: 1.2em; cursor: pointer; color: #64748b; padding: 0 4px; }
+        .server-banner .sb-retry { margin-top: 10px; }
+        .spin { display: inline-block; animation: spin 1.2s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes bannerIn { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
     </style>
 </head>
 <body>
@@ -534,7 +561,18 @@
                         <option value="Frontend">Frontend</option>
                         <option value="Full Stack">Full Stack</option>
                         <option value="DevOps">DevOps</option>
-                        <option value="Data">Data Science</option>
+                        <option value="Data">Data / ML</option>
+                        <option value="Mobile">Mobile</option>
+                        <option value="QA">QA</option>
+                        <option value="Security">Seguridad</option>
+                        <option value="GameDev">GameDev</option>
+                        <option value="Management">Management / PM</option>
+                        <option value="Design">Diseño</option>
+                        <option value="Marketing">Marketing</option>
+                        <option value="Sales">Ventas</option>
+                        <option value="HR">RRHH</option>
+                        <option value="Support">Soporte</option>
+                        <option value="Other">Otro</option>
                     </select>
                 </div>
             </div>
@@ -670,10 +708,34 @@
         </div>
     </div>
     <div class="toast-container" id="toastContainer"></div>
+    <div class="server-banner" id="serverBanner" role="status" aria-live="polite">
+        <div class="sb-icon" id="sbIcon"><span class="spin">⚙️</span></div>
+        <div class="sb-body">
+            <div class="sb-title" id="sbTitle">Encendiendo el servidor…</div>
+            <div class="sb-text" id="sbText">
+                Para ahorrar recursos, el servidor de la demo se apaga cuando nadie lo usa.
+                Arrancarlo suele tardar <strong>alrededor de 1 minuto</strong>. Puedes quedarte en esta
+                página: te avisaremos cuando esté listo.
+            </div>
+            <div class="sb-bar"><div id="sbBar"></div></div>
+            <div class="sb-text" id="sbElapsed" style="margin-top:6px;font-size:.85em;"></div>
+            <button class="btn-secondary sb-retry" id="sbRetry" style="display:none" onclick="waitForBackend()">↻ Reintentar</button>
+        </div>
+        <button class="sb-close" id="sbClose" aria-label="Ocultar aviso" onclick="hideServerBanner()">✕</button>
+    </div>
     <script>
-        const API = 'https://nontactical-leila-mispackaged.ngrok-free.dev';
+        // URL del backend. Se puede cambiar sin tocar el código
+        // abriendo la página con ?api=https://otra-url (se recuerda en este navegador)
+        // o con ?api=reset para volver a la URL por defecto.
+        const DEFAULT_API = 'https://jobmatcher-api-sbh0.onrender.com';
+        const API = (() => {
+            const param = new URLSearchParams(location.search).get('api');
+            if (param === 'reset') localStorage.removeItem('apiBase');
+            else if (param) localStorage.setItem('apiBase', param.replace(/\/+$/, ''));
+            return localStorage.getItem('apiBase') || DEFAULT_API;
+        })();
         function getHeaders() {
-            const base = { 'Accept': 'application/json', 'Content-Type': 'application/json', 'ngrok-skip-browser-warning': 'true' };
+            const base = { 'Accept': 'application/json', 'Content-Type': 'application/json' };
             const token = localStorage.getItem('authToken');
             if (token) base['Authorization'] = 'Bearer ' + token;
             return base;
@@ -755,16 +817,167 @@
             });
         }
         
-        async function checkConnection() {
+        let backendReady = false;
+        let waking = false;
+        const EXPECTED_WAKE_SECONDS = 60;
+        const MAX_WAIT_SECONDS = 240;
+        const originalTitle = document.title;
+
+        async function pingHealth(timeoutMs) {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), timeoutMs);
             try {
-                const res = await fetch(`${API}/api/v1/health`, { headers: getHeaders() });
-                const data = await res.json();
-                document.getElementById('status').innerHTML = `Conectado (${data.jobs_in_db.toLocaleString()} empleos)`;
+                const res = await fetch(`${API}/api/v1/health`, { headers: getHeaders(), signal: ctrl.signal });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                return await res.json();
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+
+        function setStatus(text, title) {
+            const status = document.getElementById('status');
+            status.innerHTML = text;
+            status.title = title || API;
+        }
+
+        function markReady(data) {
+            const wasReady = backendReady;
+            backendReady = true;
+            setStatus(`Conectado (${data.jobs_in_db.toLocaleString()} empleos)`);
+            if (!wasReady && document.getElementById('tab-dashboard')?.classList.contains('active')) loadDashboard();
+        }
+
+        // Comprobación periódica (también mantiene el servidor despierto mientras la página está abierta)
+        async function checkConnection() {
+            if (waking) return backendReady;
+            try {
+                markReady(await pingHealth(15000));
                 return true;
             } catch (e) {
-                document.getElementById('status').innerHTML = 'Desconectado';
+                if (backendReady) {
+                    backendReady = false;
+                    waitForBackend();   // se apagó mientras la página estaba abierta: volver a encenderlo
+                }
                 return false;
             }
+        }
+
+        // ---- Aviso de arranque
+        function showServerBanner(state, title, html) {
+            const b = document.getElementById('serverBanner');
+            b.classList.remove('ready', 'failed');
+            if (state !== 'waking') b.classList.add(state);
+            document.getElementById('sbIcon').innerHTML = state === 'ready' ? '✅' : state === 'failed' ? '⚠️' : '<span class="spin">⚙️</span>';
+            document.getElementById('sbTitle').textContent = title;
+            if (html) document.getElementById('sbText').innerHTML = html;
+            document.getElementById('sbRetry').style.display = state === 'failed' ? 'inline-block' : 'none';
+            b.classList.add('show');
+        }
+        function hideServerBanner() {
+            document.getElementById('serverBanner').classList.remove('show');
+        }
+        function updateWakeProgress(seconds) {
+            const pct = Math.min(95, (seconds / EXPECTED_WAKE_SECONDS) * 90);
+            document.getElementById('sbBar').style.width = `${pct}%`;
+            const extra = seconds > EXPECTED_WAKE_SECONDS ? ' · está tardando un poco más de lo normal, ya casi…' : '';
+            document.getElementById('sbElapsed').textContent = `Tiempo transcurrido: ${seconds} s${extra}`;
+            setStatus(`⏳ Encendiendo servidor… ${seconds}s`, 'El servidor se está encendiendo');
+        }
+
+        // Espera a que el servidor esté disponible mostrando el progreso
+        async function waitForBackend() {
+            if (waking) return;
+            waking = true;
+            const start = Date.now();
+            const elapsed = () => Math.round((Date.now() - start) / 1000);
+            let bannerTimer = null, tick = null;
+            // Si responde rápido no mostramos nada; si tarda más de 2 s, mostramos el aviso
+            bannerTimer = setTimeout(() => {
+                showServerBanner('waking', 'Encendiendo el servidor…',
+                    'Para ahorrar recursos, el servidor de la demo se apaga cuando nadie lo usa. ' +
+                    'Arrancarlo suele tardar <strong>alrededor de 1 minuto</strong>. ' +
+                    'Puedes quedarte en esta página o cambiar de pestaña: te avisaremos cuando esté listo.');
+                updateWakeProgress(elapsed());
+                tick = setInterval(() => {
+                    const s = elapsed();
+                    updateWakeProgress(s);
+                    document.title = `⏳ ${s}s · ${originalTitle}`;
+                }, 1000);
+            }, 2000);
+
+            let data = null;
+            while (elapsed() < MAX_WAIT_SECONDS) {
+                try {
+                    // Mientras arranca, la petición puede quedarse esperando: damos margen amplio
+                    data = await pingHealth(70000);
+                    break;
+                } catch (e) {
+                    await new Promise(r => setTimeout(r, 3000));
+                }
+            }
+            clearTimeout(bannerTimer);
+            clearInterval(tick);
+            waking = false;
+
+            if (data) {
+                const shown = document.getElementById('serverBanner').classList.contains('show');
+                markReady(data);
+                if (shown) {
+                    document.getElementById('sbBar').style.width = '100%';
+                    document.getElementById('sbElapsed').textContent = `Listo en ${elapsed()} s`;
+                    showServerBanner('ready', '¡Servidor listo!',
+                        `Ya puedes usar JobMatcher: ${data.jobs_in_db.toLocaleString()} empleos disponibles.`);
+                    showToast('✅ Servidor listo', 'success');
+                    notifyReady();
+                    setTimeout(hideServerBanner, 6000);
+                }
+                document.title = originalTitle;
+                return true;
+            }
+            backendReady = false;
+            setStatus('Desconectado');
+            document.title = originalTitle;
+            document.getElementById('sbElapsed').textContent = '';
+            showServerBanner('failed', 'No se pudo encender el servidor',
+                'El servidor no respondió a tiempo. Puede estar en mantenimiento o con mucha demanda. ' +
+                'Prueba de nuevo en unos minutos.');
+            return false;
+        }
+
+        // Aviso extra si el usuario cambió de pestaña mientras esperaba
+        function notifyReady() {
+            if (!document.hidden) return;
+            let on = true;
+            const flash = setInterval(() => {
+                document.title = on ? '✅ ¡Servidor listo!' : originalTitle;
+                on = !on;
+            }, 1000);
+            document.addEventListener('visibilitychange', function stop() {
+                if (!document.hidden) {
+                    clearInterval(flash);
+                    document.title = originalTitle;
+                    document.removeEventListener('visibilitychange', stop);
+                }
+            });
+            if ('Notification' in window && Notification.permission === 'granted') {
+                new Notification('JobMatcher', { body: 'El servidor ya está listo.' });
+            }
+        }
+
+        // Si el usuario intenta usar algo antes de que el servidor esté listo, se lo indicamos
+        function requireBackend(fn, { silent = false } = {}) {
+            return async function (...args) {
+                if (!backendReady) {
+                    if (!silent) {
+                        showToast('⏳ El servidor se está encendiendo. Te avisamos cuando esté listo.', 'info');
+                        if (!waking) waitForBackend();
+                        else document.getElementById('serverBanner').classList.add('show');
+                    }
+                    return;
+                }
+                return fn.apply(this, args);
+            };
         }
         
         async function uploadCV() {
@@ -781,7 +994,7 @@
                 const formData = new FormData();
                 formData.append('file', file);
                 
-                const uploadHeaders = { 'ngrok-skip-browser-warning': 'true' };
+                const uploadHeaders = {};
                 const token = localStorage.getItem('authToken');
                 if (token) uploadHeaders['Authorization'] = 'Bearer ' + token;
                 const res = await fetch(`${API}/api/v1/upload-cv`, {
@@ -826,7 +1039,7 @@
                     
                     showAlert('cv', '✅ CV procesado exitosamente', 'success');
                 } else {
-                    throw new Error(data.message || 'Error');
+                    throw new Error(data.detail || data.message || 'Error');
                 }
             } catch (e) {
                 showAlert('cv', `❌ Error: ${e.message}`, 'error');
@@ -1453,7 +1666,7 @@ async function analyzeSkills() {
                     await loadUserProfile();
                     displayUserProfile();
                 } else {
-                    throw new Error(data.message || 'Credenciales inválidas');
+                    throw new Error(data.detail || data.message || 'Credenciales inválidas');
                 }
             } catch (e) {
                 showAlert('login', 'Error: ' + e.message, 'error');
@@ -1471,6 +1684,31 @@ async function analyzeSkills() {
         }
         function hideRegister() {
             document.getElementById('registerCard').style.display = 'none';
+        }
+        async function registerUser() {
+            const email = document.getElementById('regEmail').value.trim().toLowerCase();
+            const password = document.getElementById('regPassword').value;
+            const password2 = document.getElementById('regPassword2').value;
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showAlert('login', 'Email inválido', 'error'); return; }
+            if (password.length < 6) { showAlert('login', 'La contraseña debe tener al menos 6 caracteres', 'error'); return; }
+            if (password !== password2) { showAlert('login', 'Las contraseñas no coinciden', 'error'); return; }
+            try {
+                const res = await fetch(`${API}/api/v1/register`, {
+                    method: 'POST',
+                    headers: getHeaders(),
+                    body: JSON.stringify({ email, password })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.token) throw new Error(data.detail || 'No se pudo registrar');
+                localStorage.setItem('authToken', data.token);
+                localStorage.setItem('userEmail', email);
+                hideRegister();
+                showAlert('login', '✅ Cuenta creada', 'success');
+                await loadUserProfile();
+                displayUserProfile();
+            } catch (e) {
+                showAlert('login', 'Error: ' + e.message, 'error');
+            }
         }
         function resetLoginForm() {
             document.getElementById('loginEmail').value = '';
@@ -1623,8 +1861,16 @@ async function analyzeSkills() {
         
         // Init
         window.addEventListener('load', async () => {
-            checkConnection();
-            setInterval(checkConnection, 30000);
+            // Proteger las acciones que necesitan el servidor
+            getRecommendations = requireBackend(getRecommendations);
+            searchJobs = requireBackend(searchJobs);
+            uploadCV = requireBackend(uploadCV);
+            viewJob = requireBackend(viewJob);
+            loginUser = requireBackend(loginUser);
+            registerUser = requireBackend(registerUser);
+            loadDashboard = requireBackend(loadDashboard, { silent: true });
+            waitForBackend();
+            setInterval(checkConnection, 60000);
             // Si ya hay token intenta cargar perfil
             if (localStorage.getItem('authToken')) {
                 await loadUserProfile();

@@ -32,6 +32,24 @@ Sistema completo de matching de empleos con Machine Learning, autenticación de 
 - Sincronización automática entre CV y perfil
 - Gestión de sesiones con expiración (24h)
 
+## ☁️ Despliegue (demo siempre online)
+
+```
+Vercel (index.html)  ──fetch──▶  Render (backend/, FastAPI)
+```
+
+- **Frontend:** `index.html` en Vercel. La URL del backend está en `DEFAULT_API`
+  (dentro de `index.html`). Para probar otra sin tocar el código: `?api=https://otra-url`
+  (`?api=reset` vuelve a la de por defecto).
+- **Backend:** carpeta [`backend/`](backend/), definida en [`render.yaml`](render.yaml). Al construir
+  el servicio se descarga el dataset público y se aplica el TF-IDF entrenado
+  (`backend/models/tfidf_model.json`). Ya no hacen falta Colab, Google Drive ni ngrok.
+- **Arranque en frío:** en el plan gratuito el servidor se apaga tras 15 min sin tráfico y tarda
+  ~1 min en volver. La página lo avisa y indica cuándo está listo.
+
+Los notebooks de Colab siguen siendo válidos para experimentar. Las secciones de abajo sobre
+ngrok describen ese modo de desarrollo.
+
 ## ⚡ Mejoras de Performance Implementadas
 
 ### 1. **Vectorización NumPy** ✅
